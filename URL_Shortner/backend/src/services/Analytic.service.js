@@ -71,4 +71,12 @@ const getRecentClicks = async (urlId, userId, limit = 20) => {
     }));
 };
 
-module.exports = { logClick, getOverview, getRecentClicks };
+// This deliberately performs no ownership check: it is a reusable internal
+// building block. The future insights service will verify URL ownership before
+// calling it, while this service keeps analytics aggregation behind the
+// existing service/DAO boundary.
+const getAnalyticsSummary = async (urlId, periodStart, periodEnd) => {
+    return AnalyticDao.getAnalyticsSummary(urlId, periodStart, periodEnd);
+};
+
+module.exports = { logClick, getOverview, getRecentClicks, getAnalyticsSummary };

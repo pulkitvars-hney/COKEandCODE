@@ -49,6 +49,10 @@ const recentClicksQuerySchema = z.object({
     ).default(20),
 });
 
+const analyticsInsightsBodySchema = z.object({
+    period: z.enum(["7d", "30d", "90d"]),
+}).strict();
+
 module.exports = {
     createUrlSchema,
     urlIdParamsSchema,
@@ -56,5 +60,6 @@ module.exports = {
     analyticsUrlIdParamsSchema,
     analyticsOverviewQuerySchema,
     recentClicksQuerySchema,
+    analyticsInsightsBodySchema,
     styledQrCodeSchema,
 };

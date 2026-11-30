@@ -10,6 +10,18 @@ const { getLocationFromIp } = require("../utils/geoip.helper");
 const { getOrCreateQrCode } = require("../services/qr.service");
 const { getOrCreateStyledQrCode, getStyledQrCodes: fetchStyledQrCodes } = require("../services/styledQr.service");
 const { getQrGenerationUsage } = require("../services/qrQuota.service");
+
+// Brave deliberately uses a Chrome-compatible User-Agent for web
+// compatibility. When it supplies its browser-brand client hint, prefer that
+// explicit identity; otherwise retain the established UA-parser fallback.
+const getBrowserName = (parsedUserAgent, browserBrands) => {
+    if (/"Brave"\s*;/i.test(browserBrands || "")) {
+        return "Brave";
+    }
+
+    return parsedUserAgent.browser.name || "Unknown";
+};
+
 async function createShortUrl(req, res) {
     const { originalUrl, alias } = req.body;
     // `req.body` is an object such as { originalUrl: "https://example.com" }.
@@ -46,7 +58,7 @@ async function redirectShortUrl(req, res) {
         await AnalyticsService.logClick(url, {
             ipAddress,
             userAgent,
-            browser: parsedUserAgent.browser.name || "Unknown",
+            browser: getBrowserName(parsedUserAgent, req.get("sec-ch-ua")),
             os: parsedUserAgent.os.name || "Unknown",
             deviceType: parsedUserAgent.device.type || "desktop",
             referrer: req.get("referer") || "",
