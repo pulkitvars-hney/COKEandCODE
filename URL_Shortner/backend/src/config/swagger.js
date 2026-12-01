@@ -140,6 +140,19 @@ const definition = {
         "/api/analytics/{urlId}/recent": {
             get: { tags: ["Analytics"], summary: "Get recent clicks for an owned URL", security: [{ bearerAuth: [] }], parameters: [{ name: "urlId", in: "path", required: true, schema: { type: "string" } }, { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } }], responses: { 200: { description: "Recent click events", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/RecentClick" } } } } }, 400: { description: "Invalid limit" }, 403: { description: "URL belongs to another user" }, 404: { description: "URL not found" } } },
         },
+        "/api/analytics/{urlId}/insights": {
+            post: {
+                tags: ["Analytics"], summary: "Generate or retrieve cached AI insights for an owned URL", security: [{ bearerAuth: [] }],
+                parameters: [{ name: "urlId", in: "path", required: true, schema: { type: "string" } }],
+                requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["period"], additionalProperties: false, properties: { period: { type: "string", enum: ["7d", "30d", "90d"] } } } } } },
+                responses: {
+                    200: { description: "Generated or cached analytics insights" }, 400: { description: "Invalid URL ID or period" },
+                    401: { description: "Authentication required" }, 403: { description: "URL belongs to another user" },
+                    404: { description: "URL not found" }, 422: { description: "No analytics data in selected period" },
+                    502: { description: "AI provider returned an invalid response" }, 503: { description: "AI provider or insight persistence temporarily unavailable" },
+                },
+            },
+        },
     },
 };
 

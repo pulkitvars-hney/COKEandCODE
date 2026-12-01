@@ -1,6 +1,7 @@
 const request = require("supertest");
 const app = require("../src/app");
 const Url = require("../src/models/url.models");
+const Analytics = require("../src/models/analytic.model");
 
 const user = {
     username: "analytics_test_user",
@@ -60,6 +61,21 @@ describe("Analytics API", () => {
             browser: expect.any(String),
             os: expect.any(String),
         }));
+    });
+
+    test("records Brave when its browser-brand client hint is present", async () => {
+        const cookie = await createUserCookie();
+        await createTrackedUrl(cookie);
+
+        await request(app)
+            .get("/api/analytics-target")
+            .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36")
+            .set("Sec-CH-UA", '"Brave";v="142", "Chromium";v="142", "Not_A Brand";v="99"')
+            .redirects(0);
+
+        const click = await Analytics.findOne({});
+
+        expect(click.browser).toBe("Brave");
     });
 
     test("rejects analytics access for another user", async () => {

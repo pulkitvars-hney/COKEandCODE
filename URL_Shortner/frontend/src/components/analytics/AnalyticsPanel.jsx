@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import Button from '../ui/Button'
 import Card from '../ui/Card'
@@ -12,8 +12,15 @@ const intervals = [
   { value: 'year', label: 'Yearly' },
 ]
 
+const insightPeriods = [
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: '90d', label: '90 days' },
+]
+
 export default function AnalyticsPanel({ link, onClose }) {
   const [interval, setInterval] = useState('day')
+  const [insightPeriod, setInsightPeriod] = useState('30d')
 
   const overviewQuery = useQuery({
     queryKey: ['analytics', link._id, 'overview', interval],
@@ -26,6 +33,20 @@ export default function AnalyticsPanel({ link, onClose }) {
     queryFn: async () => (await api(`/api/analytics/${link._id}/recent?limit=12`)).data,
     enabled: Boolean(link?._id),
   })
+
+  const insightsMutation = useMutation({
+    mutationFn: async (period) => (
+      await api(`/api/analytics/${link._id}/insights`, {
+        method: 'POST',
+        body: JSON.stringify({ period }),
+      })
+    ).data,
+  })
+
+  const selectInsightPeriod = (period) => {
+    setInsightPeriod(period)
+    insightsMutation.reset()
+  }
 
   const overview = overviewQuery.data
   const timeline = overview?.timeline || []
@@ -108,6 +129,13 @@ export default function AnalyticsPanel({ link, onClose }) {
         </>
       )}
 
+      <AIInsightsCard
+        period={insightPeriod}
+        onPeriodChange={selectInsightPeriod}
+        onAnalyze={() => insightsMutation.mutate(insightPeriod)}
+        mutation={insightsMutation}
+      />
+
       <Card className="mt-6 p-5">
         <p className="text-sm font-semibold text-[var(--text-primary)]">Recent clicks</p>
         {recentQuery.isLoading ? (
@@ -156,6 +184,140 @@ export default function AnalyticsPanel({ link, onClose }) {
       </Card>
     </section>
   )
+}
+
+function AIInsightsCard({ period, onPeriodChange, onAnalyze, mutation }) {
+  const insights = mutation.data?.insights
+  const isEmptyPeriod = mutation.error?.message === 'No analytics data is available for this period'
+  const canRetry = mutation.isError && !isEmptyPeriod
+
+  return (
+    <Card className="mt-6 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-[var(--text-primary)]">AI analytics</p>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">Turn this link&apos;s traffic into practical next steps.</p>
+        </div>
+        <Button
+          size="sm"
+          onClick={onAnalyze}
+          loading={mutation.isPending}
+          disabled={mutation.isPending}
+        >
+          {mutation.isPending ? 'Analyzing…' : canRetry ? 'Retry analysis' : 'Analyze with AI'}
+        </Button>
+      </div>
+
+      <div className="mt-4 flex rounded-md border border-[var(--border)] bg-[var(--bg-muted)] p-0.5" aria-label="AI analysis period">
+        {insightPeriods.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            onClick={() => onPeriodChange(item.value)}
+            disabled={mutation.isPending}
+            className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              period === item.value
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {mutation.isPending ? (
+        <div className="mt-5 space-y-3" aria-live="polite">
+          <Skeleton className="h-5 w-3/4" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+          <Skeleton className="mt-4 h-20 w-full" />
+        </div>
+      ) : isEmptyPeriod ? (
+        <p className="mt-5 rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-4 py-3 text-sm text-[var(--text-muted)]" role="status">
+          No clicks were recorded in this period yet. Choose another period or wait for more visits before analyzing.
+        </p>
+      ) : mutation.isError ? (
+        <div className="mt-5 rounded-md border border-[var(--danger)] bg-[var(--danger-muted)] px-4 py-3" role="alert">
+          <p className="text-sm text-[var(--danger)]">{mutation.error.message}</p>
+          <Button className="mt-3" variant="secondary" size="sm" onClick={onAnalyze}>
+            Try again
+          </Button>
+        </div>
+      ) : insights ? (
+        <div className="mt-5 space-y-5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {mutation.data.cached && (
+              <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-1 font-semibold text-[var(--text-secondary)]">Cached result</span>
+            )}
+            <span className="text-[var(--text-muted)]">Generated {formatGeneratedAt(mutation.data.generatedAt)}</span>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Summary</p>
+            <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{insights.summary}</p>
+          </div>
+          <InsightList title="Observations" items={insights.observations} renderItem={(item) => (
+            <>
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-semibold text-[var(--text-primary)]">{item.title}</p>
+                <ImportanceBadge importance={item.importance} />
+              </div>
+              <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">{item.description}</p>
+            </>
+          )} emptyLabel="No notable observations were identified." />
+          <InsightList title="Recommendations" items={insights.recommendations} renderItem={(item) => (
+            <>
+              <p className="font-semibold text-[var(--text-primary)]">{item.title}</p>
+              <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">{item.description}</p>
+            </>
+          )} emptyLabel="No recommendations are available yet." />
+          <InsightList title="Data limitations" items={insights.limitations} renderItem={(item) => (
+            <p className="text-sm leading-5 text-[var(--text-secondary)]">{item}</p>
+          )} emptyLabel="No important data limitations were reported." />
+        </div>
+      ) : (
+        <p className="mt-5 text-sm text-[var(--text-muted)]">Choose a period, then analyze this link&apos;s traffic with AI.</p>
+      )}
+    </Card>
+  )
+}
+
+function InsightList({ title, items = [], renderItem, emptyLabel }) {
+  return (
+    <div>
+      <p className="text-sm font-semibold text-[var(--text-primary)]">{title}</p>
+      {items.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--text-muted)]">{emptyLabel}</p>
+      ) : (
+        <ul className="mt-2 space-y-2.5">
+          {items.map((item, index) => (
+            <li key={`${item.title || item}-${index}`} className="rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2.5">
+              {renderItem(item)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function ImportanceBadge({ importance }) {
+  const styles = {
+    high: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+    medium: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+    low: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
+  }
+  return (
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${styles[importance] || styles.low}`}>
+      {importance}
+    </span>
+  )
+}
+
+function formatGeneratedAt(value) {
+  if (!value) return 'just now'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? 'just now' : date.toLocaleString()
 }
 
 function StatCard({ label, value }) {
