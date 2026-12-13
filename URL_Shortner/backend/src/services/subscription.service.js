@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const { getUrlById, upgradeUrlById, upgradeFreeUrlsByUserId } = require("../DAo/url.dao")
-const { createSubscription, getActiveSubscriptionByUserId, getSubscriptionHistory, deactivateSubscription, expireSubscriptionsByUserId } = require("../DAo/subscription.DAO");
+const { createSubscription, getActiveSubscriptionByUserId, getSubscriptionHistory, deactivateSubscription, expireSubscriptionsByUserId, endCurrentProSubscription } = require("../DAo/subscription.DAO");
 
 const ApiError = require("../utils/ApiError");
 // const subscription=require("../models/subscription.model");
@@ -17,6 +17,11 @@ const createDefaultSubscription = async (userId) => {
     currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
     return await createSubscription({
         userId,
+        plan: "free",
+        billingInterval: "monthly",
+        status: "active",
+        isCurrent: true,
+        provider: "none",
         currentPeriodStart,
         currentPeriodEnd,
     });
@@ -25,7 +30,15 @@ const createDefaultSubscription = async (userId) => {
 const currentSubscription = async (userId) => {
     let subscription = await getActiveSubscriptionByUserId(userId);
     if (!subscription) {
-        subscription = await createDefaultSubscription(userId);
+        try {
+            subscription = await createDefaultSubscription(userId);
+        } catch (error) {
+            // The partial unique index makes concurrent lazy creation safe. The
+            // losing request returns the record created by the winning request.
+            if (error?.code !== 11000) throw error;
+            subscription = await getActiveSubscriptionByUserId(userId);
+            if (!subscription) throw error;
+        }
     }
     return subscription;
 }
@@ -72,6 +85,55 @@ const upgradeSubscription = async (userId, newPlan) => {
 const expireUserSubscription = async (userId) => {
     return await expireSubscriptionsByUserId(userId);
 }
+
+const freeSubscriptionPeriod = () => {
+    const currentPeriodStart = new Date();
+    const currentPeriodEnd = new Date(currentPeriodStart);
+    currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
+    return { currentPeriodStart, currentPeriodEnd };
+};
+
+// Persistence primitive for a future verified cancellation or failed-payment
+// handler. It deliberately does not alter URLs; their existing expiry worker
+// remains responsible for enforcing the three-day URL grace lifecycle.
+const downgradeProSubscriptionToFree = async (userId, status = "cancelled") => {
+    if (!["cancelled", "expired", "halted", "past_due"].includes(status)) {
+        throw new ApiError(400, "Invalid subscription downgrade status");
+    }
+    const session = await mongoose.startSession();
+    try {
+        let freeSubscription;
+        await session.withTransaction(async () => {
+            const activeSubscription = await getActiveSubscriptionByUserId(userId, session);
+            if (!activeSubscription || activeSubscription.plan !== "pro") {
+                throw new ApiError(404, "No current Pro subscription found");
+            }
+            const entitlementLostAt = new Date();
+            const gracePeriodEndsAt = new Date(entitlementLostAt);
+            gracePeriodEndsAt.setDate(gracePeriodEndsAt.getDate() + 3);
+            const ended = await endCurrentProSubscription(activeSubscription._id, {
+                status,
+                entitlementLostAt,
+                gracePeriodEndsAt,
+                cancelledAt: status === "cancelled" ? entitlementLostAt : null,
+                cancellationEffectiveAt: status === "cancelled" ? entitlementLostAt : null,
+            }, session);
+            if (!ended) throw new ApiError(409, "Subscription is no longer eligible for downgrade");
+            freeSubscription = await createSubscription({
+                userId,
+                plan: "free",
+                billingInterval: "monthly",
+                status: "active",
+                isCurrent: true,
+                provider: "none",
+                ...freeSubscriptionPeriod(),
+            }, session);
+        });
+        return freeSubscription;
+    } finally {
+        await session.endSession();
+    }
+};
 
 // A Pro URL expires at the subscription period end plus three days.
 // This mirrors the expiry rule used when creating new Pro URLs.
@@ -184,4 +246,4 @@ const upgradeAllUrlsToPro = async (userId) => {
     }
 
 }
-    module.exports = { createDefaultSubscription, currentSubscription, SubscriptionHistory, upgradeSubscription, expireUserSubscription, upgradeUrlToPro, upgradeAllUrlsToPro };
+    module.exports = { createDefaultSubscription, currentSubscription, SubscriptionHistory, upgradeSubscription, expireUserSubscription, downgradeProSubscriptionToFree, upgradeUrlToPro, upgradeAllUrlsToPro };

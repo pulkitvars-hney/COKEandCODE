@@ -1,16 +1,7 @@
 const subscriptionSchema=require("../models/subscription.model");
 
 const createSubscription=async(subscriptionData,session=null)=>{
-    const newSubscription=new subscriptionSchema({
-        userId:subscriptionData.userId,
-        //plan status have defualt;
-        // these will come null when user create account first time thus mongoose will make use of default
-        plan:subscriptionData.plan,
-        status:subscriptionData.status,
-        currentPeriodStart:subscriptionData.currentPeriodStart,
-        currentPeriodEnd:subscriptionData.currentPeriodEnd
-
-    })
+    const newSubscription=new subscriptionSchema(subscriptionData)
     return await newSubscription.save({session});
 }
 
@@ -18,6 +9,7 @@ const createSubscription=async(subscriptionData,session=null)=>{
 const getActiveSubscriptionByUserId=async(userId,session=null)=>{
       return await subscriptionSchema.findOne({
         userId,
+        isCurrent: true,
         status: "active",
         currentPeriodEnd: { $gt: new Date() }
     }).session(session);
@@ -32,6 +24,7 @@ const expireSubscriptionsByUserId=async(userId)=>{
     {
             $set:{
                 status:"expired",
+                isCurrent: false,
             }
         })
 }
@@ -47,6 +40,7 @@ const deactivateSubscription = async (subscriptionId,session=null) => {
         subscriptionId,
         {
             status: "cancelled",
+            isCurrent: false,
         },
         {
             returnDocument: "after",
@@ -54,7 +48,23 @@ const deactivateSubscription = async (subscriptionId,session=null) => {
         }
     );
 };
+const endCurrentProSubscription = async (subscriptionId, endData, session = null) => {
+    return subscriptionSchema.findOneAndUpdate(
+        { _id: subscriptionId, plan: "pro", isCurrent: true },
+        {
+            $set: {
+                status: endData.status,
+                isCurrent: false,
+                entitlementLostAt: endData.entitlementLostAt,
+                gracePeriodEndsAt: endData.gracePeriodEndsAt,
+                cancelledAt: endData.cancelledAt ?? null,
+                cancellationEffectiveAt: endData.cancellationEffectiveAt ?? null,
+            },
+        },
+        { returnDocument: "after", session }
+    );
+};
 const getSubscriptionById = async (subscriptionId) => {
     return await subscriptionSchema.findById(subscriptionId);
 };
-module.exports={createSubscription,getActiveSubscriptionByUserId,getSubscriptionHistory,deactivateSubscription,expireSubscriptionsByUserId,getSubscriptionById}
+module.exports={createSubscription,getActiveSubscriptionByUserId,getSubscriptionHistory,deactivateSubscription,expireSubscriptionsByUserId,endCurrentProSubscription,getSubscriptionById}
