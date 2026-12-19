@@ -6,6 +6,7 @@ const Subscription = require("../src/models/subscription.model");
 const { expireUrlService } = require("../src/services/shorturlhelper.service");
 const User = require("../src/models/user.model");
 const AnalyticDao = require("../src/DAo/analytic.DAO");
+const jwt = require("jsonwebtoken");
 const FREE_URL_LIMIT = parseInt(process.env.FREE_URL_LIMIT);
 const user = {
     username: "url_test_user",
@@ -25,6 +26,14 @@ const createAuthCookie = async (userData = user) => {
         password: userData.password,
     });
     return `accessToken=${getCookie(login, "accessToken")}`;
+};
+
+const createVerifiedProSubscription = async (cookie) => {
+    const userId = jwt.decode(cookie.replace("accessToken=", ""))._id;
+    await Subscription.updateMany({ userId, isCurrent: true }, { $set: { isCurrent: false } });
+    const now = new Date();
+    const currentPeriodEnd = new Date(Date.now() + 86_400_000);
+    return Subscription.create({ userId, plan: "pro", billingInterval: "monthly", provider: "razorpay", status: "active", isCurrent: true, currentPeriodStart: now, currentPeriodEnd, entitledUntil: currentPeriodEnd });
 };
 
 describe("URL shortening API", () => {
@@ -115,8 +124,7 @@ describe("URL shortening API", () => {
 
     test("Pro user is not subject to the Free 7-URL limit", async () => {
         const cookie = await createAuthCookie();
-        await request(app).get("/api/subscription/current").set("Cookie", cookie);
-        await request(app).post("/api/subscription/upgrade").set("Cookie", cookie).send({ plan: "pro" });
+        await createVerifiedProSubscription(cookie);
 
         for (let index = 1; index <= 8; index += 1) {
             const response = await request(app)
@@ -191,12 +199,7 @@ describe("URL shortening API", () => {
 
     test("Pro URL creation stores correct metadata in the database", async () => {
         const cookie = await createAuthCookie();
-        await request(app).get("/api/subscription/current").set("Cookie", cookie);
-        const upgradeResponse = await request(app)
-            .post("/api/subscription/upgrade")
-            .set("Cookie", cookie)
-            .send({ plan: "pro" });
-        const proSub = upgradeResponse.body.data;
+        const proSub = await createVerifiedProSubscription(cookie);
 
         const createResponse = await request(app)
             .post("/api/url/create")

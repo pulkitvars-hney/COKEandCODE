@@ -4,6 +4,7 @@ const saveurl = require("../DAo/url.dao.js");
 const ApiError = require("../utils/ApiError.js");
 const { RESERVED_ALIASES } = require("../constant/reservedAliases");
 const { createDefaultSubscription, currentSubscription } = require("../services/subscription.service.js")
+const { proUrlExpiryFromDate } = require("./entitlement.service");
 
 const mongoose = require("mongoose");
 const userDao = require("../DAo/user.dao.js");
@@ -77,9 +78,7 @@ const CreateShortUrlwithuser = async (url, userid, alias) => {
         );
     } else if (subscription.plan === "pro") {
         subscriptionId = subscription._id;
-        expiresAt = new Date(subscription.currentPeriodEnd);
-
-        expiresAt.setDate(expiresAt.getDate() + 3);
+        expiresAt = proUrlExpiryFromDate(subscription.currentPeriodEnd);
     }
 
     // =============================

@@ -85,6 +85,11 @@ const subscriptionSchema=new mongoose.Schema({
         type: Date,
         default: null,
     },
+    entitledUntil: { type: Date, default: null },
+    cancelRequestedAt: { type: Date, default: null },
+    checkoutVerifiedAt: { type: Date, default: null },
+    lastEventAt: { type: Date, default: null },
+    notificationsSent: { type: [String], default: [] },
     providerStatus: {
         type: String,
         default: null,
@@ -98,16 +103,25 @@ const subscriptionSchema=new mongoose.Schema({
 
 subscriptionSchema.index(
     { userId: 1 },
-    { unique: true, partialFilterExpression: { isCurrent: true } }
+    { name: "user_current_subscription", unique: true, partialFilterExpression: { isCurrent: true } }
 );
 subscriptionSchema.index(
-    { externalSubscriptionId: 1 },
+    { userId: 1 },
+    { name: "user_pending_subscription", unique: true, partialFilterExpression: { status: "pending" } }
+);
+subscriptionSchema.index(
+    { provider: 1, externalSubscriptionId: 1 },
     {
         unique: true,
+        name: "provider_external_subscription",
         partialFilterExpression: {
             externalSubscriptionId: { $type: "string", $gt: "" },
         },
     }
 );
+subscriptionSchema.index({ status: 1, entitledUntil: 1 });
 subscriptionSchema.index({ userId: 1, createdAt: -1 });
+subscriptionSchema.pre("validate", function pendingSubscriptionsAreNeverCurrent() {
+    if (this.status === "pending") this.isCurrent = false;
+});
 module.exports=mongoose.model("subscription",subscriptionSchema);

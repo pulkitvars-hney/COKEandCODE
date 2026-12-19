@@ -9,7 +9,8 @@ const billingEventSchema = new mongoose.Schema({
     payloadHash: { type: String, required: true },
     // Future webhook handling must store only a deliberately sanitized payload.
     payload: { type: mongoose.Schema.Types.Mixed, default: null },
-    status: { type: String, enum: ["received", "processing", "processed", "failed"], default: "received", required: true },
+    rawPayload: { type: mongoose.Schema.Types.Mixed, default: null, select: false },
+    status: { type: String, enum: ["received", "processing", "processed", "ignored", "failed"], default: "received", required: true },
     receivedAt: { type: Date, default: Date.now, required: true },
     processedAt: { type: Date, default: null },
     attempts: { type: Number, default: 0, min: 0, required: true },

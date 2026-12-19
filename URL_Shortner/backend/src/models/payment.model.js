@@ -13,11 +13,14 @@ const paymentSchema = new mongoose.Schema({
     status: { type: String, enum: ["created", "authorized", "captured", "failed", "refunded", "partially_refunded"], default: "created", required: true },
     paidAt: { type: Date, default: null },
     failedAt: { type: Date, default: null },
+    failureReason: { type: String, default: null },
+    appliedToEntitlement: { type: Boolean, default: false, required: true },
+    needsReview: { type: Boolean, default: false, required: true },
     refundedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 paymentSchema.index(
-    { provider: 1, providerPaymentId: 1 },
+    { providerPaymentId: 1 },
     { unique: true, partialFilterExpression: { providerPaymentId: { $type: "string", $gt: "" } } }
 );
 paymentSchema.index({ subscriptionId: 1, createdAt: -1 });

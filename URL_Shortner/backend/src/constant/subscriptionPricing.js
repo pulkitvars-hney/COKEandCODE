@@ -1,9 +1,4 @@
-const SUBSCRIPTION_PRICING = Object.freeze({
-    currency: "INR",
-    pro: Object.freeze({
-        monthly: 20_000,
-        annual: 200_000,
-    }),
-});
+const { PRO_PRICE_PAISE } = require("./billing");
+const SUBSCRIPTION_PRICING = Object.freeze({ currency: "INR", pro: PRO_PRICE_PAISE });
 
 module.exports = { SUBSCRIPTION_PRICING };

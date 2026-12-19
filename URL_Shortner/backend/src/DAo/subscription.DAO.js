@@ -64,7 +64,14 @@ const endCurrentProSubscription = async (subscriptionId, endData, session = null
         { returnDocument: "after", session }
     );
 };
-const getSubscriptionById = async (subscriptionId) => {
-    return await subscriptionSchema.findById(subscriptionId);
+const getSubscriptionById = async (subscriptionId, session = null) => {
+    return await subscriptionSchema.findById(subscriptionId).session(session);
 };
-module.exports={createSubscription,getActiveSubscriptionByUserId,getSubscriptionHistory,deactivateSubscription,expireSubscriptionsByUserId,endCurrentProSubscription,getSubscriptionById}
+const getCurrentSubscriptionByUserId = async (userId, session = null) => subscriptionSchema.findOne({ userId, isCurrent: true }).session(session);
+const getSubscriptionByExternalSubscriptionId = async (externalSubscriptionId, session = null) => subscriptionSchema.findOne({ externalSubscriptionId }).session(session);
+const updateSubscriptionIfStatus = async (subscriptionId, expectedStatus, update, session = null) => subscriptionSchema.findOneAndUpdate(
+    { _id: subscriptionId, status: Array.isArray(expectedStatus) ? { $in: expectedStatus } : expectedStatus },
+    { $set: update },
+    { returnDocument: "after", session }
+);
+module.exports={createSubscription,getActiveSubscriptionByUserId,getCurrentSubscriptionByUserId,getSubscriptionHistory,deactivateSubscription,expireSubscriptionsByUserId,endCurrentProSubscription,getSubscriptionById,getSubscriptionByExternalSubscriptionId,updateSubscriptionIfStatus}
