@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon server.js",
+    "start": "node server.js",
     "provision:razorpay-plans": "node scripts/provisionRazorpayPlans.js",
     "test": "jest --runInBand"
   },
