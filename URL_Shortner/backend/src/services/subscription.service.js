@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const { getUrlById, upgradeUrlById, upgradeFreeUrlsByUserId } = require("../DAo/url.dao")
-const { createSubscription, getActiveSubscriptionByUserId, getSubscriptionHistory, deactivateSubscription, expireSubscriptionsByUserId, endCurrentProSubscription } = require("../DAo/subscription.DAO");
+const { createSubscription, getActiveSubscriptionByUserId, getCurrentSubscriptionByUserId, getSubscriptionHistory, expireSubscriptionsByUserId, endCurrentProSubscription } = require("../DAo/subscription.DAO");
+const { addGracePeriod, isProEntitled, proUrlExpiryFromDate } = require("./entitlement.service");
 
 const ApiError = require("../utils/ApiError");
 // const subscription=require("../models/subscription.model");
@@ -15,20 +16,36 @@ const createDefaultSubscription = async (userId) => {
     const currentPeriodStart = new Date();
     const currentPeriodEnd = new Date(currentPeriodStart);;
     currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
-    return await createSubscription({
-        userId,
-        plan: "free",
-        billingInterval: "monthly",
-        status: "active",
-        isCurrent: true,
-        provider: "none",
-        currentPeriodStart,
-        currentPeriodEnd,
-    });
+    const session = await mongoose.startSession();
+    try {
+        let subscription;
+        await session.withTransaction(async () => {
+            const existing = await getCurrentSubscriptionByUserId(userId, session);
+            if (existing) {
+                subscription = existing;
+                return;
+            }
+            await require("../models/subscription.model").updateMany(
+                { userId, plan: "free", isCurrent: true },
+                { $set: { isCurrent: false } },
+                { session }
+            );
+            subscription = await createSubscription({
+                userId, plan: "free", billingInterval: "monthly", status: "active",
+                isCurrent: true, provider: "none", currentPeriodStart, currentPeriodEnd,
+            }, session);
+        });
+        return subscription;
+    } finally {
+        await session.endSession();
+    }
 }
 
 const currentSubscription = async (userId) => {
-    let subscription = await getActiveSubscriptionByUserId(userId);
+    let subscription = await getCurrentSubscriptionByUserId(userId);
+    if (subscription && (isProEntitled(subscription) || (subscription.status === "active" && subscription.currentPeriodEnd > new Date()))) {
+        return subscription;
+    }
     if (!subscription) {
         try {
             subscription = await createDefaultSubscription(userId);
@@ -36,7 +53,7 @@ const currentSubscription = async (userId) => {
             // The partial unique index makes concurrent lazy creation safe. The
             // losing request returns the record created by the winning request.
             if (error?.code !== 11000) throw error;
-            subscription = await getActiveSubscriptionByUserId(userId);
+            subscription = await getCurrentSubscriptionByUserId(userId);
             if (!subscription) throw error;
         }
     }
@@ -45,41 +62,6 @@ const currentSubscription = async (userId) => {
 
 const SubscriptionHistory = async (userId) => {
     return await getSubscriptionHistory(userId);
-}
-
-const upgradeSubscription = async (userId, newPlan) => {
-    const session = await mongoose.startSession();
-
-    try {
-        let newSubscription;
-
-        await session.withTransaction(async () => {
-            const activesubscription = await getActiveSubscriptionByUserId(userId, session);
-            if (!activesubscription) {
-                throw new ApiError(404, "No active subscription found")
-            }
-            if (activesubscription.plan === newPlan) {
-                throw new ApiError(400, "user is already subscribed to this  plan");
-            }
-
-            await deactivateSubscription(activesubscription._id, session);
-
-            const currentPeriodStart = new Date();
-            const currentPeriodEnd = new Date(currentPeriodStart);
-            currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
-
-            newSubscription = await createSubscription({
-                userId,
-                plan: newPlan,
-                currentPeriodStart,
-                currentPeriodEnd
-            }, session);
-        });
-
-        return newSubscription;
-    } finally {
-        await session.endSession();
-    }
 }
 
 const expireUserSubscription = async (userId) => {
@@ -109,8 +91,7 @@ const downgradeProSubscriptionToFree = async (userId, status = "cancelled") => {
                 throw new ApiError(404, "No current Pro subscription found");
             }
             const entitlementLostAt = new Date();
-            const gracePeriodEndsAt = new Date(entitlementLostAt);
-            gracePeriodEndsAt.setDate(gracePeriodEndsAt.getDate() + 3);
+            const gracePeriodEndsAt = addGracePeriod(entitlementLostAt);
             const ended = await endCurrentProSubscription(activeSubscription._id, {
                 status,
                 entitlementLostAt,
@@ -137,15 +118,16 @@ const downgradeProSubscriptionToFree = async (userId, status = "cancelled") => {
 
 // A Pro URL expires at the subscription period end plus three days.
 // This mirrors the expiry rule used when creating new Pro URLs.
-const proUrlExpiryFromSubscription = (subscription) => {
-    const expiresAt = new Date(subscription.currentPeriodEnd);
-    expiresAt.setDate(expiresAt.getDate() + 3);
-    return expiresAt;
-}
+const proUrlExpiryFromSubscription = (subscription) => proUrlExpiryFromDate(subscription.currentPeriodEnd);
+
+const getProEntitlement = async (userId, now = new Date()) => {
+    const subscription = await getCurrentSubscriptionByUserId(userId);
+    return isProEntitled(subscription, now) ? subscription : null;
+};
 
 const requireActiveProSubscription = async (userId) => {
-    const subscription = await getActiveSubscriptionByUserId(userId);
-    if (!subscription || subscription.plan !== "pro") {
+    const subscription = await getProEntitlement(userId);
+    if (!subscription) {
         throw new ApiError(403, "An active Pro subscription is required");
     }
     return subscription;
@@ -246,4 +228,4 @@ const upgradeAllUrlsToPro = async (userId) => {
     }
 
 }
-    module.exports = { createDefaultSubscription, currentSubscription, SubscriptionHistory, upgradeSubscription, expireUserSubscription, downgradeProSubscriptionToFree, upgradeUrlToPro, upgradeAllUrlsToPro };
+    module.exports = { createDefaultSubscription, currentSubscription, SubscriptionHistory, expireUserSubscription, downgradeProSubscriptionToFree, getProEntitlement, requireActiveProSubscription, proUrlExpiryFromSubscription, upgradeUrlToPro, upgradeAllUrlsToPro };

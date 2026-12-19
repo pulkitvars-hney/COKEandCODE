@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const Subscription = require("../src/models/subscription.model");
-const { currentSubscription, upgradeSubscription, downgradeProSubscriptionToFree } = require("../src/services/subscription.service");
+const { currentSubscription, downgradeProSubscriptionToFree } = require("../src/services/subscription.service");
 
 describe("Subscription persistence transitions", () => {
     beforeAll(async () => Subscription.init());
@@ -14,8 +14,9 @@ describe("Subscription persistence transitions", () => {
 
     test("preserves historical Pro details and creates Free on immediate entitlement loss", async () => {
         const userId = new mongoose.Types.ObjectId();
-        await currentSubscription(userId);
-        const pro = await upgradeSubscription(userId, "pro");
+        const start = new Date();
+        const end = new Date(Date.now() + 86_400_000);
+        const pro = await Subscription.create({ userId, plan: "pro", billingInterval: "monthly", provider: "razorpay", status: "active", isCurrent: true, currentPeriodStart: start, currentPeriodEnd: end, entitledUntil: end });
         const free = await downgradeProSubscriptionToFree(userId, "halted");
         const historicalPro = await Subscription.findById(pro._id);
 

@@ -5,6 +5,7 @@ const Analytics = require("../src/models/analytic.model");
 const Subscription = require("../src/models/subscription.model");
 const User = require("../src/models/user.model");
 const urlDao = require("../src/DAo/url.dao");
+const jwt = require("jsonwebtoken");
 
 const user = {
     username: "url_upgrade_user",
@@ -27,10 +28,12 @@ const createAuthCookie = async (userData = user) => {
 };
 
 const upgradeAccountToPro = async (cookie) => {
-    return request(app)
-        .post("/api/subscription/upgrade")
-        .set("Cookie", cookie)
-        .send({ plan: "pro" });
+    const userId = jwt.decode(cookie.replace("accessToken=", ""))._id;
+    await Subscription.updateMany({ userId, isCurrent: true }, { $set: { isCurrent: false } });
+    const now = new Date();
+    const currentPeriodEnd = new Date(Date.now() + 86_400_000);
+    const subscription = await Subscription.create({ userId, plan: "pro", billingInterval: "monthly", status: "active", isCurrent: true, provider: "razorpay", currentPeriodStart: now, currentPeriodEnd, entitledUntil: currentPeriodEnd });
+    return { statusCode: 200, body: { data: subscription } };
 };
 
 const getActiveProSubscription = (userId) =>
@@ -627,8 +630,8 @@ describe("URL-level Pro upgrade API", () => {
         expect(user.activeFreeUrlCount).toBeLessThanOrEqual(7);
     });
 
-    describe("POST /api/subscription/upgrade validation", () => {
-        test("rejects a missing plan without touching subscriptions", async () => {
+    describe("removed POST /api/subscription/upgrade", () => {
+        test("returns 404 without touching subscriptions for an empty body", async () => {
             const cookie = await createAuthCookie();
 
             const before = await Subscription.countDocuments();
@@ -638,11 +641,11 @@ describe("URL-level Pro upgrade API", () => {
                 .set("Cookie", cookie)
                 .send({});
 
-            expect(response.statusCode).toBe(400);
+            expect(response.statusCode).toBe(404);
             expect(await Subscription.countDocuments()).toBe(before);
         });
 
-        test("rejects an unsupported plan value", async () => {
+        test("returns 404 without touching subscriptions for any plan", async () => {
             const cookie = await createAuthCookie();
             const before = await Subscription.countDocuments();
 
@@ -651,7 +654,7 @@ describe("URL-level Pro upgrade API", () => {
                 .set("Cookie", cookie)
                 .send({ plan: "gold" });
 
-            expect(response.statusCode).toBe(400);
+            expect(response.statusCode).toBe(404);
             expect(await Subscription.countDocuments()).toBe(before);
         });
     });

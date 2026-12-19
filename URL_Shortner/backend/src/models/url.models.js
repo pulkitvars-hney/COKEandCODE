@@ -105,5 +105,6 @@ const urlSchema = new mongoose.Schema({
 // filter on active/unexpired URLs. The standalone status/expiresAt indexes stay
 // (other queries filter each field with different leading keys).
 urlSchema.index({ status: 1, expiresAt: 1 });
+urlSchema.index({ subscriptionId: 1, plan: 1, status: 1 });
 
 module.exports = mongoose.model("Url", urlSchema);

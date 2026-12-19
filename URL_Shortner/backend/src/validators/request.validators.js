@@ -25,14 +25,6 @@ const styledQrCodeSchema = z.object({
     backgroundColor: z.string().regex(/^#[a-f\d]{6}$/i, "backgroundColor must be a hex color").optional().default("#FFFFFF"),
 }).strict();
 
-// Account upgrade is the only supported plan change until payments exist.
-// A missing or arbitrary plan previously replaced subscriptions silently.
-const upgradeSubscriptionSchema = z.object({
-    plan: z.literal("pro", {
-        message: "plan must be 'pro'",
-    }),
-});
-
 const analyticsUrlIdParamsSchema = z.object({
     urlId: objectId,
 });
@@ -56,7 +48,6 @@ const analyticsInsightsBodySchema = z.object({
 module.exports = {
     createUrlSchema,
     urlIdParamsSchema,
-    upgradeSubscriptionSchema,
     analyticsUrlIdParamsSchema,
     analyticsOverviewQuerySchema,
     recentClicksQuerySchema,

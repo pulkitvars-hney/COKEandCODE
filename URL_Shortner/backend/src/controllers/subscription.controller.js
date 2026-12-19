@@ -1,6 +1,5 @@
 const {currentSubscription,
-    SubscriptionHistory,
-    upgradeSubscription
+    SubscriptionHistory
 } = require("../services/subscription.service");
 
 const ApiResponse=require("../utils/ApiResponse");
@@ -22,25 +21,7 @@ const getSubscriptionHistory = async (req, res) => {
     );
 };
 
-const upgradeSubscriptionController = async (req, res) => {
-    const { plan } = req.body;
-
-    const subscription = await upgradeSubscription(
-        req.user._id,
-        plan
-    );
-
-    return res.status(200).json(
-        new ApiResponse(
-            200,
-            subscription,
-            "Subscription upgraded successfully"
-        )
-    );
-};
-
 module.exports = {
     getCurrentSubscription,
-    getSubscriptionHistory,
-    upgradeSubscriptionController
+    getSubscriptionHistory
 };
